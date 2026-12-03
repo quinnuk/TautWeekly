@@ -68,6 +68,8 @@ $requiredFunctions = @(
     'Get-UserSkipReason',
     'Safe-Int',
     'Safe-Int64',
+    'Add-TautWeeklyLibraryContextToRow',
+    'Get-TautWeeklyMovieLibraryPriority',
     'New-ReleaseData',
     'Get-LatestReleaseQueryScopes',
     'Get-HistoryRowPlayCount',
@@ -977,6 +979,37 @@ foreach ($relativePath in $rendererPaths) {
     Assert-True ($oneMovie.MovieItems -is [object[]]) "$relativePath collapsed one movie into a scalar"
     Assert-True ($oneMovie.MovieItems.Count -eq 1) "$relativePath lost the one-movie item"
     Assert-True ($oneMovie.MovieItems[0].MetadataGuid -eq 'plex://movie/movie-guid-1') "$relativePath lost the retained movie metadata GUID"
+
+    # Cross-library movie versions share a Plex GUID and year, but have
+    # different rating keys. Keep one card and prefer the 4K library's item.
+    $script:TautWeeklyLibraryNameById = @{ '10' = 'Movies (1080p)'; '20' = 'Movies (4K)' }
+    $movie1080 = [PSCustomObject]@{
+        media_type = 'movie'; rating_key = 'movie-version-1080'; guid = 'plex://movie/shared-movie-guid'
+        title = 'Shared Movie'; year = '2024'; added_at = 200; section_id = '10'
+        rating = '7.4'; rating_image = 'imdb://image.rating'; summary = '1080p library metadata'
+    }
+    $movie4k = [PSCustomObject]@{
+        media_type = 'movie'; rating_key = 'movie-version-4k'; guid = 'plex://movie/shared-movie-guid'
+        title = 'Shared Movie'; year = '2024'; added_at = 150; section_id = '20'
+        rating = '7.5'; rating_image = 'imdb://image.rating'; summary = '4K library metadata'
+    }
+    [void](Add-TautWeeklyLibraryContextToRow -Row $movie1080 -SectionId '10')
+    [void](Add-TautWeeklyLibraryContextToRow -Row $movie4k -SectionId '20')
+    $dedupedRelease = New-ReleaseData -RecentItems @($movie1080, $movie4k)
+    Assert-True ($dedupedRelease.Movies.Count -eq 1) "$relativePath did not collapse matching cross-library movie versions"
+    Assert-True ($dedupedRelease.Movies[0].RatingKey -eq 'movie-version-4k') "$relativePath did not prefer the 4K library movie entry"
+    Assert-True ($dedupedRelease.Movies[0].LibraryName -eq 'Movies (4K)' -and $dedupedRelease.Movies[0].LibraryPriority -eq 100) "$relativePath lost the preferred 4K library context"
+    Assert-True ($dedupedRelease.Movies[0].AddedAt -eq 200) "$relativePath did not preserve the newest addition date across duplicate copies"
+
+    $distinctRelease = New-ReleaseData -RecentItems @(
+        [PSCustomObject]@{ media_type='movie'; rating_key='remake-1'; guid='plex://movie/remake-guid'; title='The Same Film'; year='1990'; added_at=300 },
+        [PSCustomObject]@{ media_type='movie'; rating_key='remake-2'; guid='plex://movie/remake-guid'; title='The Same Film'; year='2024'; added_at=250 },
+        [PSCustomObject]@{ media_type='movie'; rating_key='unmatched-1'; guid=''; title='Unmatched Film'; year='2020'; added_at=200 },
+        [PSCustomObject]@{ media_type='movie'; rating_key='unmatched-2'; guid=''; title='Unmatched Film'; year='2020'; added_at=150 }
+    )
+    Assert-True ($distinctRelease.Movies.Count -eq 4) "$relativePath merged different remakes or fell back to title-only matching"
+    $script:TautWeeklyLibraryNameById = @{}
+
     Assert-True ($oneMovie.EpisodeItems.Count -eq 0) "$relativePath created an unexpected episode"
     Assert-True ($oneMovie.TvShowItems.Count -eq 0) "$relativePath created an unexpected TV show"
 
@@ -1810,6 +1843,8 @@ foreach ($relativePath in $rendererPaths) {
     $quietHero = [PSCustomObject]@{ Item = $quietMovies[0]; IsTrending = $true; Plays = 4 }
     $script:Config | Add-Member -NotePropertyName MaxMovies -NotePropertyValue 2 -Force
     $script:Config | Add-Member -NotePropertyName MaxTv -NotePropertyValue 1 -Force
+    $uncappedWeeklyDisplay = Get-NewsletterReleaseDisplayData -ReleaseData $quietReleaseFixture -HotRelease $null -QuietReleaseMode $false
+    Assert-True ($uncappedWeeklyDisplay.Movies.Count -eq 6 -and $uncappedWeeklyDisplay.TV.Count -eq 5) "$relativePath still capped normal weekly new releases by MaxMovies/MaxTv"
     $limitedQuietDisplay = Get-NewsletterReleaseDisplayData `
         -ReleaseData $quietReleaseFixture `
         -HotRelease $quietHero `
