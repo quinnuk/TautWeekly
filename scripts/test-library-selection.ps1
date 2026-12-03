@@ -96,6 +96,8 @@ foreach ($relative in @(
         'Safe-Int64',
         'Get-OptionalStringProperty',
         'Get-DesignProviderRating',
+        'Add-TautWeeklyLibraryContextToRow',
+        'Get-TautWeeklyMovieLibraryPriority',
         'Test-IncludedLibraryRow',
         'Get-IncludedLibraryQueryScopes',
         'Get-LatestReleaseQueryScopes',
