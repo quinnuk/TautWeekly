@@ -21,7 +21,7 @@ foreach ($relative in @('platforms/windows', 'platforms/nas-docker/app', 'platfo
     $errors = $null
     $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root "$relative/TautWeekly.ps1"), [ref]$tokens, [ref]$errors)
     Assert-True ($errors.Count -eq 0) "$relative renderer failed to parse"
-    foreach ($name in @('Safe-Int','Safe-Int64','Get-OptionalStringProperty','Test-TautulliLocalUserId','Get-NewsletterUser','Get-UserExclusionReason','Get-UserSkipReason','Assert-TautWeeklyRecipientCurrent','Test-IncludedLibraryRow','Get-IncludedLibraryQueryScopes','Get-LatestReleaseQueryScopes','Initialize-TautWeeklyLibraryPolicy','Get-History','Get-RecentItems','Get-RecipientWatchedMovies')) {
+    foreach ($name in @('Safe-Int','Safe-Int64','Get-OptionalStringProperty','Test-TautulliLocalUserId','Get-NewsletterUser','Get-UserExclusionReason','Get-UserSkipReason','Assert-TautWeeklyRecipientCurrent','Test-IncludedLibraryRow','Get-IncludedLibraryQueryScopes','Get-LatestReleaseQueryScopes','Initialize-TautWeeklyLibraryPolicy','Get-History','Get-RecentItems','Add-TautWeeklyLibraryContextToRow','Get-RecipientWatchedMovies')) {
         $definition = $ast.FindAll({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name }, $true) | Select-Object -First 1
         Assert-True ($null -ne $definition) "$relative is missing $name"
         Invoke-Expression $definition.Extent.Text
