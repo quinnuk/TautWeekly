@@ -242,12 +242,14 @@ foreach ($renderer in $renderers) {
         [PSCustomObject]@{ Type='movie'; RatingKey='capped-away'; MetadataGuid=''; ReleaseKey='movie:two' }
     )
     $displayHero = [PSCustomObject]@{ Item=[PSCustomObject]@{Type='movie';RatingKey='hero-key';MetadataGuid='';ReleaseKey='movie:hero'};IsTrending=$false }
-    $visible = @(Get-NewsletterWatchedMovieCandidates -ReleaseData ([PSCustomObject]@{Movies=$displayMovies;TV=@()}) -HotRelease $displayHero -QuietReleaseMode $false)
-    Assert-True ($visible.Count -eq 2 -and @($visible.RatingKey) -contains 'display-one' -and @($visible.RatingKey) -contains 'hero-key' -and @($visible.RatingKey) -notcontains 'capped-away') "$($renderer.Path) widened the lookup beyond the displayed shelf/hero"
+    $weeklyVisible = @(Get-NewsletterWatchedMovieCandidates -ReleaseData ([PSCustomObject]@{Movies=$displayMovies;TV=@()}) -HotRelease $displayHero -QuietReleaseMode $false)
+    Assert-True ($weeklyVisible.Count -eq 3 -and @($weeklyVisible.RatingKey) -contains 'display-one' -and @($weeklyVisible.RatingKey) -contains 'capped-away' -and @($weeklyVisible.RatingKey) -contains 'hero-key') "$($renderer.Path) did not include every weekly release movie plus the hero in watched-state lookup"
+    $quietVisible = @(Get-NewsletterWatchedMovieCandidates -ReleaseData ([PSCustomObject]@{Movies=$displayMovies;TV=@()}) -HotRelease $displayHero -QuietReleaseMode $true)
+    Assert-True ($quietVisible.Count -eq 2 -and @($quietVisible.RatingKey) -contains 'display-one' -and @($quietVisible.RatingKey) -contains 'hero-key' -and @($quietVisible.RatingKey) -notcontains 'capped-away') "$($renderer.Path) widened quiet-week watched lookup beyond the displayed shelf/hero"
     $script:Config.MaxMovies = 0
     $displayHero.Item.Type = 'show'
-    $none = @(Get-NewsletterWatchedMovieCandidates -ReleaseData ([PSCustomObject]@{Movies=$displayMovies;TV=@()}) -HotRelease $displayHero -QuietReleaseMode $false)
-    Assert-True ($none.Count -eq 0) "$($renderer.Path) retained hidden movies or a TV hero"
+    $none = @(Get-NewsletterWatchedMovieCandidates -ReleaseData ([PSCustomObject]@{Movies=$displayMovies;TV=@()}) -HotRelease $displayHero -QuietReleaseMode $true)
+    Assert-True ($none.Count -eq 0) "$($renderer.Path) retained hidden quiet-week movies or a TV hero"
     $script:Config = $savedConfig
 
     $watched = [PSCustomObject]@{ Type='movie'; RatingKey='watched-key'; MetadataGuid=''; Title='Watched Movie'; PosterRatingKey='watched-key'; Summary='Synthetic summary' }
