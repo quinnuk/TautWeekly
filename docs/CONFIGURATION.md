@@ -450,7 +450,7 @@ successful `235` response before it sends `MAIL FROM`.
 |---|---:|---|
 | `DaysBack` | 7 | Activity and recently-added window |
 | `WatchedPercent` | 85 | Movie/episode qualification threshold; definitive `watched_status=1` also qualifies |
-| `MaxMovies`, `MaxTv` | 8 | Content-card limits |
+| `MaxMovies`, `MaxTv` | 8 | Per-section limits for quiet-week Recent Releases fallback shelves. Normal weekly NEW RELEASES lists every unique qualifying movie and TV title in the selected libraries; movie copies with the same Plex GUID and year are combined, preferring a selected library whose name identifies 4K/2160p/UHD. |
 | `IncludedLibraryIds` | `[]` | Stable Tautulli section IDs defining the global newsletter scope; empty means all active movie/TV libraries for backward compatibility |
 | `ExcludedUserIds` | `[]` | Users omitted by stable Tautulli ID |
 | `ExcludedEmails` | `[]` | Email addresses omitted from delivery |
@@ -495,6 +495,25 @@ rows before any newsletter calculations. New/recent releases, Trending detection
 Trending, the hero, Binge Champion, and each user's personal totals therefore
 share the selected scope. Per-user Plex sharing rules are not queried or
 intersected; this is a single administrator-controlled scope.
+
+### Weekly release cards and movie versions
+
+For a normal weekly newsletter, **NEW RELEASES** includes every unique movie
+and TV title returned for the configured `DaysBack` window from the selected
+active libraries. `MaxMovies` and `MaxTv` do not truncate that weekly section;
+they remain in effect for the deliberately compact quiet-week **RECENT
+RELEASES** fallback shelves.
+
+Movie copies from different selected libraries are combined only when both
+rows carry the same non-empty Plex metadata GUID and the same non-empty year.
+The representative card uses the row from a library whose name identifies
+4K, 2160p, or UHD when one is present in that week's candidate rows. Its Plex
+rating key is used for artwork and metadata. The newest `added_at` timestamp
+among the combined copies is retained for ordering. Rows without a provable
+GUID-and-year match remain separate; the renderer never guesses from title
+alone, so remakes and similarly named films are not merged. This changes only
+the release-card projection: both selected libraries remain in scope for
+history, personal statistics, and other newsletter calculations.
 
 ### Weekly activity qualification
 

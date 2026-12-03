@@ -200,6 +200,11 @@ class WorkflowPlanTests(unittest.TestCase):
         self.assertIn("CANDIDATE_IMAGE: ${{ steps.verified.outputs.amd64_ref }}", self.workflow)
         self.assertIn("CANDIDATE_IMAGE: ${{ steps.verified.outputs.arm64_ref }}", self.workflow)
 
+    def test_fork_publication_targets_the_fork_package(self):
+        self.assertIn("images: ghcr.io/quinnuk/tautweekly", self.workflow)
+        self.assertIn('"docker://ghcr.io/quinnuk/tautweekly@$CANDIDATE_DIGEST"', self.workflow)
+        self.assertNotIn("ghcr.io/sparkmoxie/tautweekly", self.workflow)
+
     def test_promoted_index_requires_byte_identical_digest(self):
         with tempfile.TemporaryDirectory(prefix="tautweekly-index-") as temporary:
             index = Path(temporary) / "index.json"

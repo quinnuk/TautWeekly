@@ -6,6 +6,10 @@ the structure of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Show every unique movie and TV title added during the weekly window instead of truncating normal New Releases to the configured card limits. Combine cross-library movie copies with the same Plex GUID and year, preferring the 4K/2160p/UHD library entry while retaining the newest addition date. Keep the smaller configured limits for quiet-week Recent Releases shelves and leave library/history scope unchanged.
+
 ## [0.31.4] - 2026-12-03
 
 ### Fixed

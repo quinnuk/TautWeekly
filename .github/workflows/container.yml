@@ -52,7 +52,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/sparkmoxie/tautweekly
+          images: ghcr.io/quinnuk/tautweekly
           flavor: latest=false
           tags: |
             type=raw,value=edge,enable=${{ inputs.publish_mode == 'edge' }}
@@ -167,7 +167,7 @@ jobs:
           for tag in "${tags[@]}"; do
             if [[ "$tag" != "${tags[0]}" ]]; then
               skopeo copy --authfile "$authfile" --all --preserve-digests \
-                "docker://ghcr.io/sparkmoxie/tautweekly@$CANDIDATE_DIGEST" "docker://$tag"
+                "docker://ghcr.io/quinnuk/tautweekly@$CANDIDATE_DIGEST" "docker://$tag"
             fi
             skopeo inspect --authfile "$authfile" --raw "docker://$tag" >"$RUNNER_TEMP/promoted-index.json"
             python3 scripts/container-candidate.py --digest "$CANDIDATE_DIGEST" --verify-index "$RUNNER_TEMP/promoted-index.json"

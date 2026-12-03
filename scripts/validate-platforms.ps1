@@ -720,7 +720,7 @@ Forbid-Text 'platforms/mac-docker/compose.registry.yaml' @(
 Require-Text '.github/workflows/container.yml' @(
     'workflow_call:',
     'release_tag:',
-    'ghcr\.io/sparkmoxie/tautweekly',
+    'ghcr\.io/quinnuk/tautweekly',
     'platforms/nas-docker/Dockerfile',
     'test-container-profiles\.sh',
     "'' server",

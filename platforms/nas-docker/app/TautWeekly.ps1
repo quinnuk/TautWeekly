@@ -1518,6 +1518,13 @@ function Initialize-TautWeeklyLibraryPolicy {
     if ($script:LibraryFilterEnabled -and $effective.Count -lt $script:IncludedLibraryIdSet.Count) {
         Write-Log 'Unavailable or archived libraries were omitted from current newsletter content. Saved library IDs were preserved.' 'WARN'
     }
+    $script:TautWeeklyLibraryNameById = @{}
+    foreach ($library in $libraries) {
+        $libraryId = ([string]$library.SectionId).Trim()
+        if (-not [string]::IsNullOrWhiteSpace($libraryId)) {
+            $script:TautWeeklyLibraryNameById[$libraryId] = [string]$library.Name
+        }
+    }
     # Freeze the libraries whose current content can enter this render. Later
     # availability changes must invalidate that content rather than silently
     # expand the run to a newly unarchived or newly created library.
@@ -2037,6 +2044,37 @@ function Test-RecipientHasWatchedMovie {
 
     return $false
 }
+function Add-TautWeeklyLibraryContextToRow {
+    param(
+        [AllowNull()][object]$Row,
+        [AllowNull()][string]$SectionId = ''
+    )
+
+    if ($null -eq $Row) { return $null }
+
+    $libraryId = ([string]$SectionId).Trim()
+    if ([string]::IsNullOrWhiteSpace($libraryId)) {
+        $libraryId = (Get-OptionalStringProperty -InputObject $Row -Name 'section_id').Trim()
+    }
+
+    $libraryName = ''
+    $nameMapVariable = Get-Variable -Name TautWeeklyLibraryNameById -Scope Script -ErrorAction SilentlyContinue
+    if ($libraryId -ne '' -and $null -ne $nameMapVariable -and
+        $null -ne $nameMapVariable.Value -and $nameMapVariable.Value.ContainsKey($libraryId)) {
+        $libraryName = [string]$nameMapVariable.Value[$libraryId]
+    }
+    if ([string]::IsNullOrWhiteSpace($libraryName)) {
+        $libraryName = Get-OptionalStringProperty -InputObject $Row -Name 'library_name'
+    }
+    if ([string]::IsNullOrWhiteSpace($libraryName)) {
+        $libraryName = Get-OptionalStringProperty -InputObject $Row -Name 'section_name'
+    }
+
+    $Row | Add-Member -NotePropertyName '_TautWeeklyLibraryId' -NotePropertyValue $libraryId -Force
+    $Row | Add-Member -NotePropertyName '_TautWeeklyLibraryName' -NotePropertyValue $libraryName -Force
+    return $Row
+}
+
 function Get-RecentItems {
     param(
         [int64]$StartEpoch,
@@ -2069,6 +2107,7 @@ function Get-RecentItems {
 
                 if ($added -ge $StartEpoch -and $added -lt $EndEpochExclusive -and
                     (Test-IncludedLibraryRow -Row $row -ExpectedSectionId $sectionId)) {
+                    [void](Add-TautWeeklyLibraryContextToRow -Row $row -SectionId $sectionId)
                     $all.Add($row)
                 }
             }
@@ -2083,6 +2122,15 @@ function Get-RecentItems {
     return $all.ToArray()
 }
 
+function Get-TautWeeklyMovieLibraryPriority {
+    param([AllowNull()][string]$LibraryName)
+
+    $name = if ($null -eq $LibraryName) { '' } else { $LibraryName.Trim() }
+    if ($name -match '(?i)(?:^|[^a-z0-9])4k(?:$|[^a-z0-9])|2160p|uhd') { return 100 }
+    if ($name -match '(?i)1080p|full[\s_-]*hd') { return 50 }
+    return 0
+}
+
 function New-ReleaseData {
     param([object[]]$RecentItems)
 
@@ -2095,12 +2143,17 @@ function New-ReleaseData {
         if ($type -eq "movie") {
             $ratingKey = Get-OptionalStringProperty -InputObject $item -Name "rating_key"
             $rating = Get-OptionalStringProperty -InputObject $item -Name "rating"
+            $libraryId = Get-OptionalStringProperty -InputObject $item -Name "_TautWeeklyLibraryId"
+            $libraryName = Get-OptionalStringProperty -InputObject $item -Name "_TautWeeklyLibraryName"
             $movieList.Add([PSCustomObject]@{
                 Type            = "movie"
                 ReleaseKey      = "movie:" + $ratingKey
                 RatingKey       = $ratingKey
                 PosterRatingKey = $ratingKey
                 MetadataGuid    = Get-OptionalStringProperty -InputObject $item -Name "guid"
+                LibraryId       = $libraryId
+                LibraryName     = $libraryName
+                LibraryPriority = Get-TautWeeklyMovieLibraryPriority -LibraryName $libraryName
                 Title           = Get-OptionalStringProperty -InputObject $item -Name "title"
                 Year            = Get-OptionalStringProperty -InputObject $item -Name "year"
                 Rating          = $rating
@@ -2284,7 +2337,48 @@ function New-ReleaseData {
         }
     }
 
-    $movies = @($movieList | Sort-Object AddedAt -Descending)
+    # The same Plex movie can be present in several selected libraries (for
+    # example Movies (1080p) and Movies (4K)). Collapse only exact Plex GUID +
+    # year matches. Never guess from title alone: remakes and similarly named
+    # films must remain separate. Prefer a 4K/2160p/UHD library as the card's
+    # representative while preserving the newest addition date across copies.
+    $deduplicatedMovieMap = @{}
+    $unmatchedMovieIndex = 0
+    foreach ($movie in $movieList) {
+        $guid = (Get-OptionalStringProperty -InputObject $movie -Name "MetadataGuid").Trim().ToLowerInvariant()
+        $year = (Get-OptionalStringProperty -InputObject $movie -Name "Year").Trim()
+        $ratingKey = (Get-OptionalStringProperty -InputObject $movie -Name "RatingKey").Trim()
+        if (-not [string]::IsNullOrWhiteSpace($guid) -and -not [string]::IsNullOrWhiteSpace($year)) {
+            $dedupeKey = "guid:$guid|year:$year"
+        }
+        elseif (-not [string]::IsNullOrWhiteSpace($ratingKey)) {
+            $dedupeKey = "rating:$ratingKey"
+        }
+        else {
+            $dedupeKey = "unmatched:$unmatchedMovieIndex"
+            $unmatchedMovieIndex++
+        }
+
+        if (-not $deduplicatedMovieMap.ContainsKey($dedupeKey)) {
+            $deduplicatedMovieMap[$dedupeKey] = $movie
+            continue
+        }
+
+        $existing = $deduplicatedMovieMap[$dedupeKey]
+        $latestAddedAt = [Math]::Max((Safe-Int64 $existing.AddedAt), (Safe-Int64 $movie.AddedAt))
+        $replaceExisting = ([int]$movie.LibraryPriority -gt [int]$existing.LibraryPriority) -or
+            ([int]$movie.LibraryPriority -eq [int]$existing.LibraryPriority -and
+             (Safe-Int64 $movie.AddedAt) -gt (Safe-Int64 $existing.AddedAt))
+        if ($replaceExisting) {
+            $movie.AddedAt = $latestAddedAt
+            $deduplicatedMovieMap[$dedupeKey] = $movie
+        }
+        else {
+            $existing.AddedAt = $latestAddedAt
+        }
+    }
+
+    $movies = @($deduplicatedMovieMap.Values | Sort-Object AddedAt -Descending)
     $tv = @($tvMap.Values | Sort-Object AddedAt -Descending)
 
     foreach ($entry in $tv) {
@@ -2905,6 +2999,7 @@ function Get-LatestReleaseData {
             if ($rows.Count -eq 0) { break }
             foreach ($row in $rows) {
                 if (Test-IncludedLibraryRow -Row $row -ExpectedSectionId $sectionId) {
+                    [void](Add-TautWeeklyLibraryContextToRow -Row $row -SectionId $sectionId)
                     $all.Add($row)
                     $scopeRows.Add($row)
                 }
@@ -8808,8 +8903,11 @@ function Get-NewsletterReleaseDisplayData {
 
     $configuredMaxMovies = if ($null -ne $Config.PSObject.Properties["MaxMovies"]) { [Math]::Max(0, (Safe-Int $Config.MaxMovies)) } else { 8 }
     $configuredMaxTv = if ($null -ne $Config.PSObject.Properties["MaxTv"]) { [Math]::Max(0, (Safe-Int $Config.MaxTv)) } else { 8 }
-    $maxMovies = if ($QuietReleaseMode) { [Math]::Min($configuredMaxMovies, 4) } else { $configuredMaxMovies }
-    $maxTv = if ($QuietReleaseMode) { [Math]::Min($configuredMaxTv, 4) } else { $configuredMaxTv }
+    # Quiet-week fallback shelves stay deliberately compact. A normal NEW
+    # RELEASES issue shows every unique movie and TV title added in the week;
+    # the configured MaxMovies/MaxTv limits do not discard current releases.
+    $maxMovies = if ($QuietReleaseMode) { [Math]::Min($configuredMaxMovies, 4) } else { [int]::MaxValue }
+    $maxTv = if ($QuietReleaseMode) { [Math]::Min($configuredMaxTv, 4) } else { [int]::MaxValue }
     $trendingHeroMode = (
         $null -ne $HotRelease -and
         $null -ne $HotRelease.PSObject.Properties["IsTrending"] -and
